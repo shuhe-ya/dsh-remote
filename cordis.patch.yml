@@ -50,35 +50,17 @@
           enabled: true
           cookieTtlSeconds: 0
 
-# ── directory picker: force the IN-APP browse backend ────────────────────────
+# ── directory picker: keep DSH's shipped adaptive composition ────────────────
 #
-# The web-app bundle mounts `directory-picker-auto`, which resolves native at
-# boot whenever the bind looks loopback (reverse proxy / ssh -L to 127.0.0.1
-# included) and then pops the OS chooser on the HOST machine — invisible to a
-# remote browser. This plugin exists for remote access, so it swaps the row to
-# the browse backend: the picker becomes an in-browser directory dialog
-# (host.listDirectory / host.createDirectory) that works for every client and
-# never touches the host display.
+# All supported releases (^0.3.0-rc.3), including rc.3 and rc.4, already mount
+# both browser surface Factories in web-app. Only directory-picker-auto fills
+# the workspace directory-flow slots. Disabling it removes those flows;
+# inserting another client surface duplicates its package, and retaining a
+# concrete Host backend beside the adaptive row duplicates directoryPicker.
+# Do not override or insert any picker rows here.
 #
-# A patch row cannot RENAME an entry (name mismatch is skipped), so the swap
-# is: disable the auto chooser row, then insert the browse row under a new id.
-#
-# To restore the native/adaptive chooser for a strictly-local deployment, add
-# to the profile's cordis.patch.yml:
-#   - id: directory-picker
-#     disabled: false
-#   - id: directory-picker-browse
-#     disabled: true
-#   - id: directory-picker-browse-ui
-#     disabled: true
-- id: directory-picker
-  disabled: true
-- insert:
-    # host backend (in-app listing / creation over Node stdlib)
-    - id: directory-picker-browse
-      name: '@deepseek-ai/dsh-host-directory-picker-browse'
-      config:
-        maxEntries: 1000
-    # browser surface (Select Workspace Directory dialog)
-    - id: directory-picker-browse-ui
-      name: '@deepseek-ai/dsh-client-ui-directory-picker-browse'
+# Remote deployments resolve to browse through DSH's Host facts: trust a
+# non-loopback authority in connection.trustedHosts, bind a non-loopback IP,
+# launch DSH over SSH, or use a headless Linux Host. An attended local desktop
+# loopback launch may correctly use native. SSH forwarding alone does not
+# change the Host's launch facts.

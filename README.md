@@ -30,14 +30,14 @@ DSH（DeepSeek Harness）Web 面板的远程访问鉴权插件：登录门禁、
 - **在线设备**：列出所有活跃会话（IP / 浏览器 / 最后活跃时间），可单独踢下线，该设备登录立即失效。
 - **远程文件面板**：在右侧边栏预览代码、Markdown、图片、PDF、视频、音频、文本、目录和 `.docx` 提取文本；不支持预览的文件直接下载。默认只允许 DSH 主目录与工作目录，可在设置中添加目录。
 - **远程访问**：适配 nginx、SSH 隧道、Tailscale、Frp、Cloudflare Tunnel 等方式，并完整转发 WebSocket 事件流。
-- **浏览器内工作区**：选择或新建工作区使用浏览器内目录对话框，不调用宿主机原生文件窗口。
+- **浏览器内工作区**：沿用 DSH 自带的自适应目录选择器；正确配置的远程部署使用浏览器内对话框，纯本机桌面部署可使用原生窗口。
 - **界面与性能**：跟随 DSH 的浅色 / 深色主题和中英文语言；远程响应默认自动 gzip 压缩，静态资源可配合边缘缓存。
 
 ## 快速开始
 
-当前加固版 `0.3.5-dsh5` 已在 DSH `0.3.0-rc.3` 的真实 WebServer、Connection、frontend-static 和 Gateway 上验证。支持范围声明为 `^0.3.0-rc.3`；旧 DSH 请保留对应旧标签。升级不会重置账号、MFA 或会话数据。
+当前加固版 `0.3.5-dsh6` 支持 DSH `^0.3.0-rc.3`，兼容测试覆盖 `0.3.0-rc.3` 和 `0.3.0-rc.4` 的真实 WebServer、Connection、frontend-static、Gateway 与目录选择器。旧 DSH 请保留对应旧标签。升级不会重置账号、MFA 或会话数据。
 
-本版修复新版路由准入导致的 401：登录端点明确允许匿名到达，由插件验证密码和 MFA；有效插件会话通过原生认证提供方转换为 Peer，HTTP、资源和实时连接继续传递该身份。新版路径不再读取核心 Cookie 签名密钥，也不改写 Host/Origin。原有动态码防重放、会话撤销、会话期限和无闲置超时策略保持不变。
+本版修复工作区无法新建/选择：删除与 DSH 自带目录选择器冲突的旧补丁。rc.3 与 rc.4 已常驻注册浏览器目录 Factory，自适应行负责填充工作区入口，不能再停用后单独插入旧浏览器行。此前的原生认证、来源检查、动态码防重放、会话撤销、会话期限和无闲置超时策略保持不变。
 
 公网部署须将对外域名加入 DSH Connection 的 `trustedHosts`（可用 `dsh web --trusted-host dsh.example.com`）；来源检查仍由 DSH 执行。SSH 本地端口转发仍需插件登录，不提供自动免密。升级时保留现有 `enabled` 配置，不会自动重新开启曾被关闭的门禁；请在会话外安排更新与服务重启。
 
@@ -45,8 +45,10 @@ DSH（DeepSeek Harness）Web 面板的远程访问鉴权插件：登录门禁、
 
 未发布到 npm，请从本仓库安装：
 
+> `0.3.5-dsh6` 当前为待发布修复；下面的版本标签命令需在 `v0.3.5-dsh6` 发布后使用。
+
 ```sh
-dsh plugin --profile web add github:shuhe-ya/dsh-remote#v0.3.5-dsh5
+dsh plugin --profile web add github:shuhe-ya/dsh-remote#v0.3.5-dsh6
 ```
 
 或在 profile 的 `package.json` 里声明：
@@ -54,7 +56,7 @@ dsh plugin --profile web add github:shuhe-ya/dsh-remote#v0.3.5-dsh5
 ```json
 {
   "dependencies": {
-    "@xgone/dsh-remote": "github:shuhe-ya/dsh-remote#v0.3.5-dsh5"
+    "@xgone/dsh-remote": "github:shuhe-ya/dsh-remote#v0.3.5-dsh6"
   }
 }
 ```
@@ -64,10 +66,12 @@ dsh plugin --profile web add github:shuhe-ya/dsh-remote#v0.3.5-dsh5
 确认装的是加固版：
 
 ```sh
-grep -c 'dsh5-hardened' ~/.dsh/profiles/web/node_modules/@xgone/dsh-remote/lib/index.js
+grep -c 'dsh6-hardened' ~/.dsh/profiles/web/node_modules/@xgone/dsh-remote/lib/index.js
 ```
 
-输出 `1` 表示安装的是该版本。启动日志末尾也会带 `[build dsh5-hardened]`；文件检查不能证明运行中的服务已经切换。
+输出 `1` 表示安装的是该版本。启动日志末尾也会带 `[build dsh6-hardened]`；文件检查不能证明运行中的服务已经切换。
+
+> 若此前在 profile 的 `cordis.patch.yml` 手动添加过「恢复 `directory-picker`、禁用 `directory-picker-browse` 与 `directory-picker-browse-ui`」绕过补丁，升级后可删除这三条覆盖；保留 `remote` 及其他配置。不删除也不会重复加载：不存在的两条目标仅会被警告并跳过。请勿通过删除账号库来修复工作区问题。
 
 ### 2. 重启 `dsh web`
 
@@ -164,11 +168,13 @@ server {
 |---|---|
 | 安装后没有登录页 | 重启 `dsh web`；确认 bundles 列表里有 `@xgone/dsh-remote`。 |
 | 创建管理员时报 403 | 首个管理员仅限本机创建：在本机浏览器操作，或通过 `ssh -L` 访问 `127.0.0.1`；无本地浏览器使用 `bootstrap`。 |
-| 加固失效 | 核对安装版本、启用配置及重启后的加载状态，兼容标签为 `github:shuhe-ya/dsh-remote#v0.3.5-dsh5`。 |
+| 加固失效 | 核对安装版本、启用配置及重启后的加载状态，兼容标签为 `github:shuhe-ya/dsh-remote#v0.3.5-dsh6`。 |
 | 被锁在门外 | 将 `cordis.patch.yml` 的 `enabled` 设为 `false` 后重启；或删除 `$DSH_HOME/auth/store.json` 重新引导。 |
 | 忘记 MFA / 丢手机 | 用备用码登录；都丢了就手改 `$DSH_HOME/auth/store.json` 清掉该账号的 `totp` 字段。 |
 | 文件面板提示 `outside-roots` | 进入 **设置 → 登录与账号 → 允许的目录** 添加该目录，立即生效，无需重启。 |
 | 升级 dsh 后登录成功但 `/api` 全部 401 | 重新登录一次，见 [CHANGELOG](CHANGELOG.md)。 |
+| DSH rc.3 / rc.4 上无法新建或选择工作区 | 升级到 `0.3.5-dsh6` 并重启 DSH；不要再插入旧目录选择器行。手动绕过补丁的清理说明见上文。 |
+| 远程选择目录却在宿主机弹窗 | 自适应选择器仍按本机桌面事实启动。公网域名须加入 `trustedHosts`；SSH 转发本身不等于 SSH 启动 DSH。也可通过 SSH 启动或使用非回环绑定，让 DSH 选择 browse，见 [技术参考 §11](docs/REFERENCE.md#11-目录选择器兼容与远程部署)。 |
 
 ## 数据与备份
 
@@ -196,7 +202,7 @@ pnpm check
 pnpm test
 ```
 
-`pnpm test` 执行语法检查和回归测试。若要运行真实 DSH 集成测试，请设置 `DSH_COMPAT_INSTALL` 为目标 CLI 包（`@deepseek-ai/dsh`）目录，再运行 `pnpm test:compat`；未设置时这些测试明确跳过。所有测试账号和会话均写入独立临时目录，不使用操作员数据。
+`pnpm test` 执行语法检查、补丁结构和安全回归测试。若要运行真实 DSH 集成测试，请设置 `DSH_COMPAT_INSTALL` 为目标 CLI 包（`@deepseek-ai/dsh`）目录，再运行 `pnpm test:compat`；未设置时这些测试明确跳过。兼容测试验证发布版目录组合、browse 后端列举/创建、三个浏览器目录入口的注册，以及原生认证和 Gateway；CI 分别运行 rc.3 / rc.4。所有测试账号、会话和新建目录均写入独立临时目录，不使用操作员数据；浏览器注册测试不代替人工 UI 点击验证。
 
 ## 卸载
 

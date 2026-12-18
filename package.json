@@ -1,6 +1,6 @@
 {
   "name": "@xgone/dsh-remote",
-  "version": "0.3.5-dsh5",
+  "version": "0.3.5-dsh6",
   "description": "Remote access & authentication for the DeepSeek Harness web UI: login gate, MFA (TOTP), signed session cookies, role-based access, in-browser directory picker, account management settings. Fully localized (zh/en).",
   "type": "module",
   "main": "lib/index.js",
@@ -19,7 +19,7 @@
   "scripts": {
     "check": "node --check lib/index.js && node --check lib/native-auth.js && node --check lib/client.js",
     "test": "npm run check && node --test test/*.test.js",
-    "test:compat": "node --test test/native-runtime.test.js",
+    "test:compat": "node --test test/native-runtime.test.js test/directory-picker-runtime.test.js",
     "prepublishOnly": "npm test"
   },
   "license": "MIT",
@@ -66,6 +66,7 @@
     }
   },
   "devDependencies": {
-    "jsqr": "^1.4.0"
+    "jsqr": "^1.4.0",
+    "yaml": "^2.9.0"
   }
 }

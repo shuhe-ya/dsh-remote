@@ -7,7 +7,7 @@
 ## 1. 项目定位与宿主约束
 
 - dsh-remote 是 `dsh web` 之前的**认证层**：全量门禁（HTTP + WebSocket）+ 账号 / 会话 / MFA，
-  并打通外网部署（反向代理后远程浏览器可用全部功能，宿主机不弹原生窗口）。
+  并打通外网部署；正确配置的远程 Host 使用 DSH 自带的浏览器目录交互，见 §11。
 - DSH 宿主的关键事实（决定了许多设计）：
   - `webServer` 路由模型是「精确表 → 前缀表 → fallback」，DSH `0.3.0-rc.3` 在处理器之前执行来源与身份准入；
   - `connection.authentication` 注册同步认证 Provider，返回由该 Provider 持有的 Peer；owner 身份决定 API 权限，来源检查仍独立执行；
@@ -21,7 +21,7 @@
 
 ```
 dsh-remote/
-├── cordis.patch.yml   # bundle 补丁：插入 remote 行；禁用原生目录选择器并替换为 browse 后端
+├── cordis.patch.yml   # bundle 补丁：只插入 remote 行，保留 DSH 自带目录选择器组合
 ├── lib/
 │   ├── index.js       # 宿主半区：门禁、会话、限速、角色、trustProxy、/auth/* 路由、gzip、文件服务
 │   ├── native-auth.js # 新版原生 Provider：插件会话映射到 Peer，并随撤销、到期、卸载释放
@@ -175,22 +175,19 @@ dsh 进程工作目录、旧配置 `files.roots`）只读并列展示，不受�
 - **主题**：全部界面用官方设计令牌 `--dsw-alias-*` 取色，自动跟随 DSH 浅色 / 深色 / 跟随系统。
 - **语言**：接入官方 `@deepseek-ai/dsh-client-locale`（`ctx.locale`），注册 zh/en 字典实时切换。
 
-## 11. 目录选择器替换（cordis.patch.yml）
+## 11. 目录选择器兼容与远程部署
 
-补丁行不能改名（`name mismatch` 会被跳过），因此用「禁用 + 插入」：
+当前支持范围为 `^0.3.0-rc.3`。真实发布的 rc.3 与 rc.4 均已采用相同组合：
 
-```yaml
-- id: directory-picker        # 禁用 auto 选择器（loopback 下解析成 native、在宿主弹窗）
-  disabled: true
-- insert:
-    - id: directory-picker-browse      # browse 宿主后端（host.listDirectory / createDirectory）
-      name: '@deepseek-ai/dsh-host-directory-picker-browse'
-      config: { maxEntries: 1000 }
-    - id: directory-picker-browse-ui   # 浏览器端目录对话框（双栏 + 面包屑 + 新建文件夹）
-      name: '@deepseek-ai/dsh-client-ui-directory-picker-browse'
-```
+- `web-app` 常驻 `ui-directory-picker-browse` 与 `ui-directory-picker-native`，分别注册浏览器 Component Factory，不自行占用工作区目录 slot。
+- `directory-picker`（`@deepseek-ai/dsh-host-directory-picker-auto`）按 Host 事实挂载唯一后端，并通过 `__DSH_DIRECTORY_PICKER_BACKEND__` 通告浏览器；其浏览器半区填充首页、侧栏和工作区选择菜单的三个目录流程。
+- 插件不再修改任何目录选择器行。旧的「禁用自适应行 + 插入 browse 后端与客户端」会同时造成工作区入口缺失和浏览器包重复；只恢复自适应行而保留额外后端还会导致 `directoryPicker` 服务重复。因此整个机制都应移除，而不是只对 rc.4 跳过一个客户端行。
 
-恢复原生选择器：反转 `disabled` 标记并删除 `insert` 块。
+远程部署需要让 DSH 解析为 browse：在 `connection.trustedHosts` 中声明可信的非回环 authority（如 `dsh web --trusted-host dsh.example.com`），绑定非回环 IP，通过 SSH 启动 DSH，或运行于没有可用显示器/chooser 的 Linux Host。自适应选择在激活时采样，不是运行期配置开关。纯本机有人值守的桌面回环启动可解析为 native；`ssh -L` 仅转发浏览器连接，并不等同于通过 SSH 启动 Host。
+
+反向代理部署优先声明正确的可信对外域名，不要仅为目录选择扩大监听面。若确需非回环绑定，应使用本机接口的具体 IP；DSH 不接受 `0.0.0.0` / `::` 通配绑定，`publicUrl` 本身也不会改变目录选择事实。
+
+升级清理：若 profile 中有手动绕过补丁，可删除恢复 `directory-picker`、禁用 `directory-picker-browse` 和禁用 `directory-picker-browse-ui` 的三条覆盖；保留 `remote` 及其他配置。两个旧目标在新版 bundle 中已不存在，残留覆盖会被警告并跳过，不会重新插入包。无需迁移或删除账号、MFA 和会话数据。
 
 ## 12. 安全模型（威胁分析）
 
@@ -294,13 +291,17 @@ persistence：
 - Web 表面禁用 HMR：改配置后**必须重启 `dsh web`**；
 - 逃生：`cordis.patch.yml` 设 `enabled: false` 重启即恢复原生；删除
   `$DSH_HOME/auth/store.json` 重新引导；
-- 恢复原生目录选择器：见 §11（反转 `disabled`）；
+- 目录选择器由 DSH 自适应决定；远程 browse 部署与旧覆盖清理见 §11；
 - 被锁在门外：见上两条；忘记 MFA：管理员可在设置页为任意账号禁用 MFA（需管理员密码）。
 
 ## 18. 开发与测试
 
-- 语法检查：`npm run check`（`node --check lib/index.js`）；
-- 测试：`npm test`（node:test：gzip / remote-file / role-gate / files-store / browser-auth）；
-  `prepublishOnly` 同样执行，发版走 tag 触发的 CI；
+- 语法检查：`npm run check`，覆盖宿主、原生认证与浏览器入口；
+- 常规测试：`npm test`，覆盖安全回归、文件服务、MFA / 会话生命周期和 bundle 补丁结构；
+  `prepublishOnly` 同样执行。
+- 真实兼容测试：设置 `DSH_COMPAT_INSTALL` 为目标 CLI 包目录并运行 `npm run test:compat`。
+  使用目标安装的 Include、Loader、WebServer、Connection、Gateway 与目录选择器；账号、
+  会话和新建目录全部位于独占临时目录。CI 对 rc.3 / rc.4 分别执行，未设置 anchor 时明确跳过。
+  浏览器半区测试验证真实构建产物的三个目录流程注册，不声称已经完成页面点击或视觉验证；
 - 浏览器半区无构建步骤（手写 ModuleLoader 模块），改动 `lib/client.js` 后需重启 `dsh web`
   并强刷浏览器验证。

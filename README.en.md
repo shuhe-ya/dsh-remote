@@ -9,7 +9,7 @@
 
 <p align="center"><strong>English</strong> · <a href="README.md">中文</a></p>
 
-**Securely expose the DeepSeek Harness Web UI to remote browsers** with a login gate, MFA/TOTP, role-based access, and an in-browser remote file panel. Users sign in from an external browser and get the full DSH experience without native dialogs on the host machine.
+**Securely expose the DeepSeek Harness Web UI to remote browsers** with a login gate, MFA/TOTP, role-based access, and an in-browser remote file panel. Users sign in from an external browser; correctly configured remote deployments use DSH's in-browser workspace dialog.
 
 > Designed for environments where `dsh web` already works locally. The plugin keeps the service on loopback by default; public access still requires an HTTPS reverse proxy or a secure tunnel.
 
@@ -33,22 +33,26 @@
 - **Sessions and roles**: signed, persistent session cookies. This hardened build only supports admin-only mode; non-admin roles cannot be enabled.
 - **Remote file panel**: preview code, Markdown, images, PDF, video, audio, text, directories, and extracted `.docx` text in a right-side panel. Unsupported files download directly. Only the DSH home and working directories are readable by default; admins can add allowed roots.
 - **Remote access**: works behind nginx, SSH tunnels, Tailscale, Frp, Cloudflare Tunnel, and similar transports with end-to-end WebSocket events.
-- **Browser-native workspace flow**: selecting or creating a workspace uses an in-browser directory dialog instead of opening a host OS file picker.
+- **Browser-native workspace flow**: preserves DSH's adaptive directory picker. Correctly configured remote deployments use an in-browser dialog; an attended local desktop may use the native picker.
 - **Localized and lightweight**: follows DSH light / dark theme and language, with English and Chinese UI; remote responses are gzipped by default and hashed assets work well with edge caches.
 
 ## Getting started
 
-The hardened `0.3.5-dsh5` build has been verified with the real WebServer, Connection, frontend-static, and Gateway from DSH `0.3.0-rc.3`. Its declared range is `^0.3.0-rc.3`; keep an older tag for older DSH installations. Upgrading preserves accounts, MFA, and session data.
+The hardened `0.3.5-dsh6` build supports DSH `^0.3.0-rc.3`. Compatibility tests cover the real WebServer, Connection, frontend-static, Gateway, and directory picker from both `0.3.0-rc.3` and `0.3.0-rc.4`. Keep an older tag for older DSH installations. Upgrading preserves accounts, MFA, and session data.
 
-This release fixes 401 failures caused by native route admission: login endpoints explicitly admit anonymous requests for plugin password/MFA verification, and valid plugin sessions authenticate through a native Provider whose Peer is passed to HTTP, resources, and WebSockets. The native path neither reads the core Cookie signing key nor rewrites Host/Origin. Existing replay protection, revocation, session lifetime, and the no-idle-timeout policy remain.
+This release fixes workspace creation/selection by removing the obsolete directory-picker replacement patch. Both rc.3 and rc.4 already register the browser surface Factories; the adaptive row owns the workspace directory flows and must not be replaced by the old standalone browser row. Existing native authentication, source checks, replay protection, revocation, session lifetime, and the no-idle-timeout policy remain unchanged.
 
 Add the public authority to Connection `trustedHosts` (for example `dsh web --trusted-host dsh.example.com`); DSH still performs source checks. SSH port forwarding still requires plugin login. An upgrade preserves the existing `enabled` setting and never re-enables a disabled gate automatically. Arrange installation and service restart outside the active session.
 
 ### 1. Install
 
+> `0.3.5-dsh6` is currently an unreleased fix. The version-pinned command below requires publishing the `v0.3.5-dsh6` tag first.
+
 ```sh
-dsh plugin --profile web add github:shuhe-ya/dsh-remote#v0.3.5-dsh5
+dsh plugin --profile web add github:shuhe-ya/dsh-remote#v0.3.5-dsh6
 ```
+
+If your profile's `cordis.patch.yml` contains the manual workaround that re-enables `directory-picker` and disables `directory-picker-browse` / `directory-picker-browse-ui`, you can remove those three overrides after upgrading. Preserve the `remote` row and other settings. Leaving the two obsolete targets only produces skipped-target warnings, not duplicate plugins. Do not delete account data to fix workspace selection.
 
 ### 2. Restart `dsh web`
 
@@ -138,6 +142,8 @@ Add the `bootstrap` block above to `cordis.patch.yml` and restart. The first adm
 | After a dsh upgrade every `/api` call returns 401 despite a successful login | Upgrade this plugin (≥ 0.3.1) and **sign in once more**; see [CHANGELOG](CHANGELOG.md). |
 | After a dsh upgrade clicking a file path does nothing / never opens the sidebar | Upgrade this plugin (≥ 0.3.2) and restart `dsh web`; see [CHANGELOG](CHANGELOG.md). |
 | Settings pages misbehave / popups return after a dsh upgrade | Upgrade this plugin first; compatibility fixes for new DSH versions ship built-in. See [CHANGELOG](CHANGELOG.md). |
+| Cannot create/select a workspace on DSH rc.3 / rc.4 | Upgrade to `0.3.5-dsh6` and restart DSH; do not insert the old directory-picker rows. Remove manual workaround overrides as described above. |
+| Remote directory selection opens a dialog on the host display | Add the public authority to `trustedHosts`, launch DSH over SSH, or use a non-loopback bind. SSH forwarding alone does not change the Host's launch facts. An attended loopback desktop may intentionally resolve to native. |
 
 ## Documentation
 
@@ -154,7 +160,7 @@ pnpm check
 pnpm test
 ```
 
-`pnpm test` runs syntax checks and regression tests. Set `DSH_COMPAT_INSTALL` to the target `@deepseek-ai/dsh` CLI package directory and run `pnpm test:compat` for real-runtime integration tests; these tests explicitly skip without the anchor. Test accounts and sessions use independent temporary directories, never operator data.
+`pnpm test` runs syntax, bundle-patch, and security regression checks. Set `DSH_COMPAT_INSTALL` to the target `@deepseek-ai/dsh` CLI package directory and run `pnpm test:compat` for real-runtime integration tests; these tests explicitly skip without the anchor. They verify the published directory composition, browse listing/creation, registration of all three browser directory flows, native authentication, and Gateway compatibility. CI runs rc.3 and rc.4 separately. Test accounts, sessions, and created directories use independent temporary directories, never operator data. Browser registration checks do not replace manual UI interaction tests.
 
 ## Uninstall
 
