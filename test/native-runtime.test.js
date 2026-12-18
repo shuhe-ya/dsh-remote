@@ -66,6 +66,18 @@ async function fixture(t, options = {}) {
     } else web.registerFallback(fallback);
   };
   if (!options.lateFallback) await mountFallback();
+  // Match remote-connection.readRoot: anonymous admission authenticates before an internal index read.
+  const mountRoot = () => web.register({ kind: "exact", path: "/", auth: options.rootAuth ?? "anonymous",
+    resource(request, peer) {
+      const admission = peer === undefined ? ctx.connection.authentication.authenticate({
+        headers: request.headers, method: request.method, url: new URL(request.url), signal: request.signal,
+      }) : { peer };
+      if ("rejection" in admission) return new Response(null, { status: admission.rejection });
+      return web.readResource(new Request(new URL("index.html", request.url), {
+        method: request.method, headers: request.headers, signal: request.signal,
+      }), admission.peer);
+    } });
+  if (options.rootRoute && !options.lateRoot) mountRoot();
   let nativePeer;
   if (options.otherProvider) {
     await ctx.plugin(Object.assign(scope => {
@@ -79,6 +91,7 @@ async function fixture(t, options = {}) {
   }
   const gateFiber = await ctx.plugin(Object.assign(scope => plugin.apply(scope, cfg), { inject: ["webServer"] }));
   if (options.lateFallback) await mountFallback();
+  if (options.rootRoute && options.lateRoot) mountRoot();
   if (options.gateway) {
     await ctx.plugin(typert);
     await ctx.plugin(access);
@@ -201,6 +214,32 @@ nativeTest("actual frontend-static renders the authenticated Peer and survives t
   assert.equal(result.status, 200); assert.ok(result.text.includes("REAL_STATIC_APP"));
   const next = await fixture(t, { frontend: true, lateFallback: true, dir: f.dir, password: f.password });
   assert.ok((await next.request("/", { jar })).text.includes("REAL_STATIC_APP"));
+});
+for (const lateRoot of [false, true]) {
+  nativeTest("exact root proxy shows plugin login and preserves authenticated index: " + lateRoot, async t => {
+    const f = await fixture(t, { frontend: true, rootRoute: true, lateRoot, remote: true });
+    for (const path of ["/", "/?next=workspace"]) {
+      const result = await f.request(path);
+      assert.equal(result.status, 200);
+      assert.ok(result.text.includes('id="password"'));
+      assert.ok(!result.text.includes("REAL_STATIC_APP"));
+    }
+    const head = await f.request("/", { method: "HEAD" });
+    assert.equal(head.status, 200); assert.equal(head.text, "");
+    assert.equal((await f.request("/resource")).status, 401);
+    assert.equal((await f.request("/api/native-probe")).status, 401);
+    assert.equal((await f.request("/", { headers: { origin: "https://attacker.example" } })).status, 403);
+    const jar = await f.login();
+    const index = await f.request("/", { jar });
+    assert.equal(index.status, 200, index.text); assert.ok(index.text.includes("REAL_STATIC_APP"));
+    await f.request("/auth/logout", { jar, body: {} });
+    assert.ok((await f.request("/", { jar })).text.includes('id="password"'));
+  });
+}
+nativeTest("exact root proxy preserves an explicit deny policy", async t => {
+  const f = await fixture(t, { frontend: true, rootRoute: true, rootAuth: "deny" });
+  assert.equal((await f.request("/")).status, 403);
+  assert.equal((await f.request("/", { jar: await f.login() })).status, 403);
 });
 nativeTest("real Gateway mux completes the browser event readiness handshake", async t => {
   const f = await fixture(t, { gateway: true });

@@ -38,7 +38,7 @@
 
 ## Getting started
 
-The hardened `0.3.5-dsh4` build has been verified with the real WebServer, Connection, frontend-static, and Gateway from DSH `0.3.0-rc.3`. Its declared range is `^0.3.0-rc.3`; keep an older tag for older DSH installations. Upgrading preserves accounts, MFA, and session data.
+The hardened `0.3.5-dsh5` build has been verified with the real WebServer, Connection, frontend-static, and Gateway from DSH `0.3.0-rc.3`. Its declared range is `^0.3.0-rc.3`; keep an older tag for older DSH installations. Upgrading preserves accounts, MFA, and session data.
 
 This release fixes 401 failures caused by native route admission: login endpoints explicitly admit anonymous requests for plugin password/MFA verification, and valid plugin sessions authenticate through a native Provider whose Peer is passed to HTTP, resources, and WebSockets. The native path neither reads the core Cookie signing key nor rewrites Host/Origin. Existing replay protection, revocation, session lifetime, and the no-idle-timeout policy remain.
 
@@ -47,7 +47,7 @@ Add the public authority to Connection `trustedHosts` (for example `dsh web --tr
 ### 1. Install
 
 ```sh
-dsh plugin --profile web add github:shuhe-ya/dsh-remote#v0.3.5-dsh4
+dsh plugin --profile web add github:shuhe-ya/dsh-remote#v0.3.5-dsh5
 ```
 
 ### 2. Restart `dsh web`
