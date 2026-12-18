@@ -9,9 +9,8 @@
 - dsh-remote 是 `dsh web` 之前的**认证层**：全量门禁（HTTP + WebSocket）+ 账号 / 会话 / MFA，
   并打通外网部署（反向代理后远程浏览器可用全部功能，宿主机不弹原生窗口）。
 - DSH 宿主的关键事实（决定了许多设计）：
-  - `webServer` 路由模型是「精确表 → 前缀表 → fallback」，**没有中间件钩子**；
-  - 内置浏览器信任围栏（`dsh-client-connection`）把 `host.pickDirectory`、`settings.*`、
-    `credentials.*` 等特权方法硬编码钉死在 loopback（官方注明「直到真正的认证层出现」）；
+  - `webServer` 路由模型是「精确表 → 前缀表 → fallback」，DSH `0.3.0-rc.3` 在处理器之前执行来源与身份准入；
+  - `connection.authentication` 注册同步认证 Provider，返回由该 Provider 持有的 Peer；owner 身份决定 API 权限，来源检查仍独立执行；
   - 对远程（非 loopback）浏览器，整个设置面被切成 memory 模式（见 §15）；
   - Web 表面**禁用 HMR**，bundle 补丁不能热重载，改动后必须重启 `dsh web`；
   - DSH 核心是单租户（`$DSH_HOME` 进程级共享），插件层无法做多租户数据隔离（见 §16）。
@@ -25,6 +24,7 @@ dsh-remote/
 ├── cordis.patch.yml   # bundle 补丁：插入 remote 行；禁用原生目录选择器并替换为 browse 后端
 ├── lib/
 │   ├── index.js       # 宿主半区：门禁、会话、限速、角色、trustProxy、/auth/* 路由、gzip、文件服务
+│   ├── native-auth.js # 新版原生 Provider：插件会话映射到 Peer，并随撤销、到期、卸载释放
 │   ├── store.js       # 账号存储（scrypt 哈希、受保护标记、TOTP 状态、备用码哈希）
 │   ├── totp.js        # RFC 6238 TOTP / base32 / otpauth URI / 备用码（零依赖）
 │   ├── login-page.js  # 自包含登录页（密码 → 动态码 → 绑定引导，含二维码），zh/en
@@ -47,8 +47,10 @@ dsh-remote/
   `webServer.exact / prefixes / upgrades` 与 `fallback` 中**已注册**的每一项逐个包装：
   `Symbol` 标记防止重复包装；`WeakMap` 记录原始处理器，卸载时还原。
 - 包装后的 HTTP 处理器流程：
-  `/auth/*` 放行 → 无有效会话时页面请求返回登录页、其余 403 → 通过后**先归一化
-  Host/Origin 再交给下层**（trustProxy，见 §5）→ 浏览器认证 Cookie 自愈补发（见 §6）。
+  `/auth/*` 匿名准入但由各 handler 自行验证 → 非登录路由经 DSH 来源/身份准入 → 插件会话复核 → 保留 Peer 交给下层。
+- fallback 在无有效插件会话时选择匿名准入以返回自包含登录页；原路由的 deny 策略不变。其他受保护路由仍要求认证。
+- 显式 `readResource(request, peer)` 通过请求身份标记保留可信进程内读取；网络请求的 Peer 不作为跳过插件门禁的依据。
+- 原生 Provider 仅将有效管理员会话转换为 owner Peer；不读取核心签名密钥，不改写 Host/Origin。旧版兼容分支仍保留在源码，见 §5、§6。
 - WebSocket 升级握手：无 Cookie 直接销毁 socket。
 - 角色门禁（`enforceRoles` 开启且会话非 admin 时）：读取 RPC 信封（上限 16 MiB），按
   `method` 查拒绝表，命中返回 403；放行时用可重放请求体（`Readable` + `Proxy`）交给下层；
@@ -70,16 +72,15 @@ dsh-remote/
 - **首个账号**：`protected: true`，不可删除、不可改角色，仅可重置密码；bootstrap 仅限
   loopback 提交，防止远程抢先注册。
 
-## 5. trustProxy 与 DSH 信任围栏
+## 5. 原生准入与来源校验
 
-DSH 围栏校验：`Host`（loopback 或 `trustedHosts`）、`Origin` 与 Host 一致、`sec-fetch-site`
-非 cross-site，且特权方法硬编码 loopback。插件在**认证通过后**把请求的 `Host`/`Origin`
-归一化为 `127.0.0.1:<端口>`（保留原 scheme）再交给下层——围栏判定为 loopback，特权方法对
-外部浏览器放行。未认证请求仍被门禁 403，围栏的 DNS-rebinding 语义在 Cookie 之后不再需要。
-默认 `trustProxy: true`；`false` 时可用 dsh 原生 `--trusted-host <域名>` 放行围栏
-（此时 browserAuth 只铸造绑定原始公网 Host 的 Cookie，见 §6）。
+DSH `0.3.0-rc.3` 在调用处理器前检查 `Host`（loopback 或 `trustedHosts`）、`Origin` 与 Host 一致、`sec-fetch-site` 非 cross-site；匿名登录路由也经过来源检查。公网域名须显式加入 `trustedHosts`，可通过 `dsh web --trusted-host dsh.example.com` 指定。
 
-## 6. dsh ≥ 0.1.2-alpha 适配：dsh-auth-* Cookie 铸造（issue #10）
+新版分支原样保留请求头，`trustProxy` 不会放宽来源检查；身份由插件的 Provider 返回 owner Peer。`trustProxy` 及旧 Cookie 铸造只保留为历史兼容代码，不是新版部署的认证方式。该版本声明支持 `^0.3.0-rc.3`；旧 DSH 使用匹配的旧标签。
+
+## 6. 历史兼容代码：dsh-auth-* Cookie 铸造（issue #10）
+
+以下机制仅描述保留的旧版分支。DSH `0.3.0-rc.3` 路径直接使用原生 Provider，不读取该记录、不铸造这些 Cookie。
 
 - 背景：alpha 起 `client-connection` 在围栏之外还要求一个**绑定请求 Host** 的持久化签名
   Cookie（`dsh-auth-<sha256(Host)>`，HMAC-SHA256，密钥在 `$DSH_HOME/.credentials.yaml` 的
@@ -222,7 +223,7 @@ dsh 进程工作目录、旧配置 `files.roots`）只读并列展示，不受�
       sameSite: lax
     enforceRoles: true       # admin/user/guest 方法级权限
     adminOnly: true          # 固定为 true（单管理员模式），不可配置
-    trustProxy: true         # 认证后归一化 Host/Origin（见 §5）
+    trustProxy: true         # 旧版兼容开关；新版原生准入不改写来源（见 §5）
     bootstrap:               # 无浏览器服务器预置首个管理员（账号库为空时生效，幂等）
       username: admin
       password: '...'        # 至少 10 位，违规启动报错
@@ -243,8 +244,8 @@ dsh 进程工作目录、旧配置 `files.roots`）只读并列展示，不受�
       maxListing: 500        # 目录索引每页最多条目
       # files.roots: []      # 旧配置：兼容生效但只读展示，新增目录请用设置页（§10）
     browserAuth:
-      enabled: true          # dsh-auth-* Cookie 铸造总开关（见 §6）
-      cookieTtlSeconds: 0    # 0 = 跟随 session.ttlSeconds；上限 client-connection.cookieMaxAgeDays
+      enabled: true          # 历史 Cookie 铸造开关；新版 Provider 不使用（见 §6）
+      cookieTtlSeconds: 0    # 历史兼容值；不改变新版插件会话的有效期
 ```
 
 ## 14. HTTP 端点一览

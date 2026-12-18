@@ -40,3 +40,11 @@ jobs:
 
       - name: Run checks and tests
         run: pnpm test
+
+      - name: Install isolated DSH compatibility runtime
+        if: matrix.node-version == '24.x'
+        run: npm install --prefix "$RUNNER_TEMP/dsh-compat" --ignore-scripts --no-audit --no-fund @deepseek-ai/dsh@0.3.0-rc.3
+
+      - name: Verify native DSH authentication and Gateway compatibility
+        if: matrix.node-version == '24.x'
+        run: DSH_COMPAT_INSTALL="$RUNNER_TEMP/dsh-compat/node_modules/@deepseek-ai/dsh" pnpm test:compat

@@ -38,14 +38,16 @@
 
 ## Getting started
 
-The hardened `0.3.5-dsh3` build has been verified with both handler and Fetch `resource` routes in DSH `0.2.2-rc.3`. Upgrading does not reset accounts, MFA, or session data; restart `dsh web` after installation.
+The hardened `0.3.5-dsh4` build has been verified with the real WebServer, Connection, frontend-static, and Gateway from DSH `0.3.0-rc.3`. Its declared range is `^0.3.0-rc.3`; keep an older tag for older DSH installations. Upgrading preserves accounts, MFA, and session data.
 
-This release only fixes authentication boundaries: revoked sessions and credential changes close existing WebSockets, in-flight verification counts against the existing attempt limit, and successfully used TOTP counters are persisted to prevent reuse with fresh challenges. Enrollment confirmation consumes its code too; wait for the next authenticator code before another verification. Session lifetime and the no-idle-timeout policy are unchanged.
+This release fixes 401 failures caused by native route admission: login endpoints explicitly admit anonymous requests for plugin password/MFA verification, and valid plugin sessions authenticate through a native Provider whose Peer is passed to HTTP, resources, and WebSockets. The native path neither reads the core Cookie signing key nor rewrites Host/Origin. Existing replay protection, revocation, session lifetime, and the no-idle-timeout policy remain.
+
+Add the public authority to Connection `trustedHosts` (for example `dsh web --trusted-host dsh.example.com`); DSH still performs source checks. SSH port forwarding still requires plugin login. An upgrade preserves the existing `enabled` setting and never re-enables a disabled gate automatically. Arrange installation and service restart outside the active session.
 
 ### 1. Install
 
 ```sh
-dsh plugin --profile web add github:menglian001/dsh-remote#v0.3.5-dsh3
+dsh plugin --profile web add github:shuhe-ya/dsh-remote#v0.3.5-dsh4
 ```
 
 ### 2. Restart `dsh web`
@@ -152,7 +154,7 @@ pnpm check
 pnpm test
 ```
 
-`pnpm test` runs Node syntax checks and the complete test suite. GitHub Actions runs the same tests on Node.js 20, 22, and 24.
+`pnpm test` runs syntax checks and regression tests. Set `DSH_COMPAT_INSTALL` to the target `@deepseek-ai/dsh` CLI package directory and run `pnpm test:compat` for real-runtime integration tests; these tests explicitly skip without the anchor. Test accounts and sessions use independent temporary directories, never operator data.
 
 ## Uninstall
 

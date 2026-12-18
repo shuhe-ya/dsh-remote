@@ -35,16 +35,18 @@ DSH（DeepSeek Harness）Web 面板的远程访问鉴权插件：登录门禁、
 
 ## 快速开始
 
-当前加固版 `0.3.5-dsh3` 已验证兼容 DSH `0.2.2-rc.3` 的函数式及 Fetch `resource` 路由。升级不会重置账号、MFA 或会话数据；安装后仍需重启 `dsh web`。
+当前加固版 `0.3.5-dsh4` 已在 DSH `0.3.0-rc.3` 的真实 WebServer、Connection、frontend-static 和 Gateway 上验证。支持范围声明为 `^0.3.0-rc.3`；旧 DSH 请保留对应旧标签。升级不会重置账号、MFA 或会话数据。
 
-本版只修复认证边界：吊销或凭据变更会关闭对应的已建立 WebSocket；并发验证计入原有限流上限；成功使用的动态验证码时间步会持久化，不能在新登录挑战中重用。绑定确认也会消费当次验证码，需要再次验证时请等待验证器生成下一个码。原会话期限和无闲置超时策略保持不变。
+本版修复新版路由准入导致的 401：登录端点明确允许匿名到达，由插件验证密码和 MFA；有效插件会话通过原生认证提供方转换为 Peer，HTTP、资源和实时连接继续传递该身份。新版路径不再读取核心 Cookie 签名密钥，也不改写 Host/Origin。原有动态码防重放、会话撤销、会话期限和无闲置超时策略保持不变。
+
+公网部署须将对外域名加入 DSH Connection 的 `trustedHosts`（可用 `dsh web --trusted-host dsh.example.com`）；来源检查仍由 DSH 执行。SSH 本地端口转发仍需插件登录，不提供自动免密。升级时保留现有 `enabled` 配置，不会自动重新开启曾被关闭的门禁；请在会话外安排更新与服务重启。
 
 ### 1. 安装
 
 未发布到 npm，请从本仓库安装：
 
 ```sh
-dsh plugin --profile web add github:menglian001/dsh-remote#v0.3.5-dsh3
+dsh plugin --profile web add github:shuhe-ya/dsh-remote#v0.3.5-dsh4
 ```
 
 或在 profile 的 `package.json` 里声明：
@@ -52,7 +54,7 @@ dsh plugin --profile web add github:menglian001/dsh-remote#v0.3.5-dsh3
 ```json
 {
   "dependencies": {
-    "@xgone/dsh-remote": "github:menglian001/dsh-remote#v0.3.5-dsh3"
+    "@xgone/dsh-remote": "github:shuhe-ya/dsh-remote#v0.3.5-dsh4"
   }
 }
 ```
@@ -62,10 +64,10 @@ dsh plugin --profile web add github:menglian001/dsh-remote#v0.3.5-dsh3
 确认装的是加固版：
 
 ```sh
-grep -c 'dsh3-hardened' ~/.dsh/profiles/web/node_modules/@xgone/dsh-remote/lib/index.js
+grep -c 'dsh4-hardened' ~/.dsh/profiles/web/node_modules/@xgone/dsh-remote/lib/index.js
 ```
 
-输出 `1` 表示正确。启动日志末尾也会带 `[build dsh3-hardened]`。
+输出 `1` 表示安装的是该版本。启动日志末尾也会带 `[build dsh4-hardened]`；文件检查不能证明运行中的服务已经切换。
 
 ### 2. 重启 `dsh web`
 
@@ -162,7 +164,7 @@ server {
 |---|---|
 | 安装后没有登录页 | 重启 `dsh web`；确认 bundles 列表里有 `@xgone/dsh-remote`。 |
 | 创建管理员时报 403 | 首个管理员仅限本机创建：在本机浏览器操作，或通过 `ssh -L` 访问 `127.0.0.1`；无本地浏览器使用 `bootstrap`。 |
-| 加固失效 | 依赖被改回了 npm 源。改回 `github:menglian001/dsh-remote#v0.3.5-dsh3` 后重装。 |
+| 加固失效 | 核对安装版本、启用配置及重启后的加载状态，兼容标签为 `github:shuhe-ya/dsh-remote#v0.3.5-dsh4`。 |
 | 被锁在门外 | 将 `cordis.patch.yml` 的 `enabled` 设为 `false` 后重启；或删除 `$DSH_HOME/auth/store.json` 重新引导。 |
 | 忘记 MFA / 丢手机 | 用备用码登录；都丢了就手改 `$DSH_HOME/auth/store.json` 清掉该账号的 `totp` 字段。 |
 | 文件面板提示 `outside-roots` | 进入 **设置 → 登录与账号 → 允许的目录** 添加该目录，立即生效，无需重启。 |
@@ -194,7 +196,7 @@ pnpm check
 pnpm test
 ```
 
-`pnpm test` 会执行 Node 语法检查和完整测试集（74 项）。
+`pnpm test` 执行语法检查和回归测试。若要运行真实 DSH 集成测试，请设置 `DSH_COMPAT_INSTALL` 为目标 CLI 包（`@deepseek-ai/dsh`）目录，再运行 `pnpm test:compat`；未设置时这些测试明确跳过。所有测试账号和会话均写入独立临时目录，不使用操作员数据。
 
 ## 卸载
 
@@ -209,7 +211,7 @@ dsh plugin --profile web remove @xgone/dsh-remote
 - 修改配置后必须重启 `dsh web`，Web 表面禁用 HMR。
 - 单管理员模式：`adminOnly` 固定为 `true`，新建账号功能关闭。
 - 多账号共享同一份工作区与会话数据。DSH 核心是单租户，插件层无法隔离；需要隔离时请为每人运行一个 profile 实例，例如 `dsh --profile alice --port 3081`。
-- 会话吊销不会断开已建立的 WebSocket 长连接，需重开页面才彻底断开。
+- 会话吊销或到期会关闭对应的 WebSocket 并释放原生 Peer；不会取消已经完成的操作。
 
 ## License
 

@@ -2,6 +2,14 @@
 
 用户指南见 [README](README.md)；实现细节见 [docs/REFERENCE.md](docs/REFERENCE.md)。
 
+## 0.3.5-dsh4 (2026-12-18)
+
+- 适配 DSH `0.3.0-rc.3` 原生路由准入：登录端点声明匿名，插件会话通过 `connection.authentication` 提供受生命周期约束的 owner Peer。支持范围为 `^0.3.0-rc.3`。
+- 修复 HTTP、WebSocket 与资源处理器丢失 Peer 的问题；网络请求携带其他 Provider 的 Peer 不能跳过插件会话校验，显式进程内 `readResource` 保持可用。
+- 新版认证路径不再读取核心 Cookie 签名密钥或改写来源头；仍执行 DSH 的 trustedHosts、Origin 和跨站检查，公网域名须显式加入可信列表。
+- 原生 Peer 随会话撤销、到期、凭据变更和插件卸载释放；保留账号库、MFA、会话格式及已有安全修复。
+- 增加使用真实 WebServer、Connection、frontend-static、Gateway 和事件源的隔离集成测试；不新增 SSH 免密登录或恢复功能，不自动启用门禁。
+
 ## 0.3.5-dsh3 (2026-11-20)
 
 - Close accepted WebSocket transports on device/session revocation, account credential or identity changes, expiry, capacity eviction, and plugin disposal. No idle timeout is added.

@@ -1,6 +1,6 @@
 {
   "name": "@xgone/dsh-remote",
-  "version": "0.3.5-dsh3",
+  "version": "0.3.5-dsh4",
   "description": "Remote access & authentication for the DeepSeek Harness web UI: login gate, MFA (TOTP), signed session cookies, role-based access, in-browser directory picker, account management settings. Fully localized (zh/en).",
   "type": "module",
   "main": "lib/index.js",
@@ -17,20 +17,24 @@
     "LICENSE"
   ],
   "scripts": {
-    "check": "node --check lib/index.js && node --check lib/client.js",
-    "test": "node --check lib/index.js && node --check lib/client.js && node --test test/gzip.test.js test/remote-file.test.js test/role-gate.test.js test/files-store.test.js test/browser-auth.test.js test/open-path-shape.test.js test/docx-extract.test.js test/file-kind.test.js test/audit-sessions.test.js test/totp.test.js test/password-strength.test.js test/web-resource.test.js test/auth-lifetime.test.js",
-    "prepublishOnly": "node --check lib/index.js && node --check lib/client.js && node --test test/gzip.test.js test/remote-file.test.js test/role-gate.test.js test/files-store.test.js test/browser-auth.test.js test/open-path-shape.test.js test/docx-extract.test.js test/file-kind.test.js test/audit-sessions.test.js test/totp.test.js test/password-strength.test.js test/web-resource.test.js test/auth-lifetime.test.js"
+    "check": "node --check lib/index.js && node --check lib/native-auth.js && node --check lib/client.js",
+    "test": "npm run check && node --test test/*.test.js",
+    "test:compat": "node --test test/native-runtime.test.js",
+    "prepublishOnly": "npm test"
   },
   "license": "MIT",
   "author": "xgone <xl.gone@gmail.com>",
   "repository": {
     "type": "git",
-    "url": "git+https://github.com/menglian001/dsh-remote.git"
+    "url": "git+https://github.com/shuhe-ya/dsh-remote.git"
   },
   "bugs": {
-    "url": "https://github.com/menglian001/dsh-remote/issues"
+    "url": "https://github.com/shuhe-ya/dsh-remote/issues"
   },
-  "homepage": "https://github.com/menglian001/dsh-remote#readme",
+  "homepage": "https://github.com/shuhe-ya/dsh-remote#readme",
+  "engines": {
+    "dsh": "^0.3.0-rc.3"
+  },
   "keywords": [
     "dsh",
     "deepseek-harness",
